@@ -86,6 +86,15 @@ jobs:
           name: github-pages-rain-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: 1
       - uses: actions/deploy-pages@v4
+        id: deploy
+        continue-on-error: true
+        with:
+          artifact_name: github-pages-rain-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Pages said "try again later", so once more after 20 seconds
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 20
+      - if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-rain-${{ github.run_id }}-${{ github.run_attempt }}
       - run: bash job/tidy.sh
@@ -133,6 +142,15 @@ jobs:
           name: github-pages-now-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: 1
       - uses: actions/deploy-pages@v4
+        id: deploy
+        continue-on-error: true
+        with:
+          artifact_name: github-pages-now-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Pages said "try again later", so once more after 20 seconds
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 20
+      - if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-now-${{ github.run_id }}-${{ github.run_attempt }}
       - run: bash job/tidy.sh
@@ -182,6 +200,15 @@ jobs:
           name: github-pages-forecast-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: 1
       - uses: actions/deploy-pages@v4
+        id: deploy
+        continue-on-error: true
+        with:
+          artifact_name: github-pages-forecast-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Pages said "try again later", so once more after 20 seconds
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 20
+      - if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-forecast-${{ github.run_id }}-${{ github.run_attempt }}
       - run: bash job/tidy.sh
