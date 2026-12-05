@@ -1,0 +1,58 @@
+# Measure: publishing a 50 MB bundle to GitHub Pages from a workflow, six times in a row.
+# For each publish: seconds to upload the bundle, seconds to deploy it, seconds until a new
+# file answers at the public address. Started by hand. It publishes test files only.
+# Read the result with: node measure/publish-times.mjs
+name: measure-publish
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: Make a 50 MB test bundle
+        run: |
+          mkdir -p site/measure
+          for i in $(seq 1 25); do head -c 2097152 /dev/urandom > "site/measure/blob-$i.bin"; done
+          STAMP="stamp-${GITHUB_RUN_ID}-${{ matrix.n }}.json"
+          echo "{\"measure\":true,\"n\":${{ matrix.n }},\"made\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" > "site/measure/$STAMP"
+          echo "{\"schema\":0,\"measure\":true,\"generated\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\",\"families\":{}}" > site/index.json
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+          echo "BYTES=$(du -sb site | cut -f1)" >> "$GITHUB_ENV"
+          echo "T0=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+          name: github-pages-measure-${{ matrix.n }}
+          retention-days: 1
+      - run: echo "T1=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-measure-${{ matrix.n }}
+      - name: Wait until the new file is public
+        run: |
+          T2=$(date +%s)
+          URL="https://brandonchurch93.github.io/Weather-App-Data/measure/$STAMP"
+          CODE=000
+          for i in $(seq 1 240); do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' -A 'Weather-App-Data (https://github.com/BrandonChurch93/Weather-App)' "$URL")
+            [ "$CODE" = "200" ] && break
+            sleep 2
+          done
+          T3=$(date +%s)
+          HEAD=$(curl -sI -H 'Origin: https://example.org' -A 'Weather-App-Data (https://github.com/BrandonChurch93/Weather-App)' "$URL" | tr -d '\r' | grep -iE '^(access-control-allow-origin|cache-control|etag):' | tr '\n' ';')
+          LINE="MEASURE n=${{ matrix.n }} bundleBytes=$BYTES uploadSeconds=$((T1-T0)) deploySeconds=$((T2-T1)) publicSeconds=$((T3-T2)) totalSeconds=$((T3-T0)) lastCode=$CODE headers=[$HEAD]"
+          echo "$LINE"
+          echo "$LINE" >> "$GITHUB_STEP_SUMMARY"
+          [ "$CODE" = "200" ]
