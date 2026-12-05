@@ -25,8 +25,9 @@ WAIT=$(( DUE - $(date -u +%s) )); [ "$WAIT" -gt 0 ] || WAIT=0
 echo "MEASURE chain run=$GITHUB_RUN_NUMBER started=$STARTED waitSeconds=$WAIT"
 sleep "$WAIT"
 
-# Up to 40 tries, 30 seconds apart: 20 minutes of GitHub not answering are ridden out here.
-for TRY in $(seq 1 40); do
+# Up to 160 tries, 30 seconds apart: 80 minutes of GitHub not answering are ridden out here,
+# for as long as this runner itself lives.
+for TRY in $(seq 1 160); do
   if Y=$(younger); then
     if [ -n "$Y" ]; then
       echo "MEASURE chain run=$GITHUB_RUN_NUMBER ends: younger run $Y carries the chain"
@@ -48,5 +49,5 @@ for TRY in $(seq 1 40); do
   echo "GitHub did not answer (try $TRY); again in 30 seconds"
   sleep 30
 done
-echo "the chain is broken here: no next run could be started in 20 minutes. Start it by hand: gh workflow run job.yml"
+echo "the chain is broken here: no next run could be started in 80 minutes. Start it by hand: gh workflow run job.yml"
 exit 1

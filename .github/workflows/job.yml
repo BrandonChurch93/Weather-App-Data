@@ -227,7 +227,7 @@ jobs:
   # time holds the chain, and a run that finds a younger run ends without starting one.
   next:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 100
     concurrency:
       group: chain
       cancel-in-progress: false
