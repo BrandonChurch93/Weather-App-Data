@@ -4,7 +4,8 @@
   python job/tasks.py rain OUT                ALERTS, the newest MRMS rain rate
   python job/tasks.py now OUT KEY             HRRR hour 01 of run KEY (YYYYMMDDHH), the aurora grid
   python job/tasks.py forecast OUT KEY        HRRR hours 02 to 33 of run KEY
-  python job/tasks.py test                    pack a known field, read it back, check the allowed error
+  python job/tasks.py test                    pack a known field, read it back, check the allowed error; the storm list, box and block
+  python job/tasks.py real-error KEY HOUR     the same check on one real HRRR hour, against the field before packing
 """
 import datetime as dt
 import gzip
@@ -20,13 +21,13 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 import lib
+import storms
 
 UTC = dt.timezone.utc
 MPH = 2.2369363
 FAMILIES = {'rain': ['rain', 'storms'], 'now': ['now', 'sky'], 'forecast': ['forecast']}
 FIELDS = [('temp', 'TMP', '2 m above ground'), ('u', 'UGRD', '10 m above ground'), ('v', 'VGRD', '10 m above ground'),
           ('gust', 'GUST', 'surface'), ('cloud', 'TCDC', 'entire atmosphere'), ('pres', 'MSLMA', 'mean sea level')]
-WARNINGS = ['Tornado Warning', 'Severe Thunderstorm Warning']
 
 
 def iso(t):
@@ -97,23 +98,49 @@ def turn(u, v, keys, proj):
     return u * np.cos(a) + v * np.sin(a), -u * np.sin(a) + v * np.cos(a)
 
 
+def layer_fields(f, keys, proj):
+    """Decoded HRRR fields to each layer's fields in the layer's unit, on the published grid, before packing."""
+    east, north = turn(f['u'], f['v'], keys, proj)
+    half = lambda a: lib.block_mean(a, 2)  # noqa: E731
+    out = {
+        'temp': [half((f['temp'] - 273.15) * 1.8 + 32)],
+        'wind': [half(east * MPH), half(north * MPH), half(f['gust'] * MPH)],
+        'cloud': [half(f['cloud'])],
+        'pres': [lib.block_mean(f['pres'] / 100.0, 4)],
+    }
+    if 'rain' in f:
+        out = {'rain': [half(f['rain'] * 3600.0)]} | out
+    return out
+
+
 def hrrr_layers(run, hour, with_rain):
     wanted = FIELDS + ([('rain', 'PRATE', 'surface')] if with_rain else [])
     f, keys, nbytes = lib.hrrr_fields(hrrr_base(run, hour), wanted)
     if f is None:
         return None, None, 0
     proj = lib.Lambert(keys)
-    east, north = turn(f['u'], f['v'], keys, proj)
-    half = lambda a: lib.block_mean(a, 2)  # noqa: E731
-    out = {
-        'temp': lib.pack('temp', [half((f['temp'] - 273.15) * 1.8 + 32)]),
-        'wind': lib.pack('wind', [half(east * MPH), half(north * MPH), half(f['gust'] * MPH)]),
-        'cloud': lib.pack('cloud', [half(f['cloud'])]),
-        'pres': lib.pack('pres', [lib.block_mean(f['pres'] / 100.0, 4)]),
-    }
-    if with_rain:
-        out['rain'] = lib.pack('rain', [half(f['rain'] * 3600.0)])
-    return out, (keys, proj), nbytes
+    return {l: lib.pack(l, v) for l, v in layer_fields(f, keys, proj).items()}, (keys, proj), nbytes
+
+
+def real_error(key, hour):
+    """Row 8: each layer of one real run, packed, written, read back, against the field before packing."""
+    run = parse_key(key)
+    f, keys, _ = lib.hrrr_fields(hrrr_base(run, hour), FIELDS + [('rain', 'PRATE', 'surface')])
+    ok = True
+    for layer, fields in layer_fields(f, keys, lib.Lambert(keys)).items():
+        back = lib.unpack(layer, lib.unpng(lib.png(lib.pack(layer, fields))))
+        s = lib.SCALES[layer]
+        worst, clipped = 0.0, 0
+        for c, a, b in zip(s['channels'], fields, back):
+            top = c['offset'] + c['step'] * c['max']
+            inside = (a >= c['offset'] - c['step'] / 2) & (a <= top + c['step'] / 2)
+            clipped += int((~inside & ~np.isnan(a)).sum())
+            worst = max(worst, float(np.nanmax(np.abs(b - a)[inside])))
+            assert int(np.isnan(a).sum()) == int(np.isnan(b).sum()), f'{layer}: no data cells differ'
+        good = worst <= s['allowedError'] + 1e-6
+        ok = ok and good
+        print(f'ROW8 {layer} run={key} hour={hour:02d} largestError={worst:.4f} allowed={s["allowedError"]} cellsOutOfRange={clipped} {"pass" if good else "FAIL"}')
+    print('ROW8 pass' if ok else 'ROW8 FAIL')
 
 
 def grid_meta(keys, proj, layers, extra):
@@ -218,15 +245,7 @@ def pack_hour(msgs, _):
         f[name], k = lib.decode(m)
         keys = keys or k
     proj = lib.Lambert(keys)
-    east, north = turn(f['u'], f['v'], keys, proj)
-    half = lambda a: lib.block_mean(a, 2)  # noqa: E731
-    return {
-        'rain': lib.pack('rain', [half(f['rain'] * 3600.0)]),
-        'temp': lib.pack('temp', [half((f['temp'] - 273.15) * 1.8 + 32)]),
-        'wind': lib.pack('wind', [half(east * MPH), half(north * MPH), half(f['gust'] * MPH)]),
-        'cloud': lib.pack('cloud', [half(f['cloud'])]),
-        'pres': lib.pack('pres', [lib.block_mean(f['pres'] / 100.0, 4)]),
-    }, (keys, proj)
+    return {l: lib.pack(l, v) for l, v in layer_fields(f, keys, proj).items()}, (keys, proj)
 
 
 # ---------- rain and storms ----------
@@ -292,22 +311,36 @@ def task_rain(out):
         frag['rain'] = {'generated': iso(now_utc()), 'meta': 'rain/meta.json',
                         'new': {'path': f'rain/{stamp}.png', 'valid': iso(when), 'source': name.split('/')[-1]}}
         print(f'MEASURE task=rain fetchedBytes={nbytes} seconds={time.time() - t0:.1f} file={p.stat().st_size} cellsWithData={int((cnt > 0).sum())}')
-    # the warnings
+    # the warnings and the storm blocks
     try:
-        raw = lib.get(f'{lib.NWS}/alerts/active?status=actual&message_type=alert,update&event=' + ','.join(w.replace(' ', '%20') for w in WARNINGS), accept='application/geo+json')
-        feats = json.loads(raw).get('features', [])
-        storms = []
-        for f in feats:
-            p = f.get('properties', {})
-            if not f.get('geometry'):
-                continue
-            storms.append({'id': p.get('id'), 'trackingCode': (p.get('parameters', {}).get('VTEC') or [None])[0], 'kind': p.get('event'),
-                           'ends': p.get('ends') or p.get('expires'), 'polygon': f['geometry'].get('coordinates'),
-                           'blocks': [], 'blockTime': None, 'echoTop': None, 'probSevere': None})
-        storms.sort(key=lambda s: (WARNINGS.index(s['kind']) if s['kind'] in WARNINGS else 9, s['ends'] or ''))
-        lib.dump(out / 'storms' / 'index.json', {'schema': lib.SCHEMA, 'generated': iso(now_utc()), 'activeWarnings': len(storms),
-                                                'blocksBuilt': False, 'storms': storms[:8]})
-        frag['storms'] = {'generated': iso(now_utc()), 'activeWarnings': len(storms), 'files': [{'path': 'storms/index.json', 'valid': iso(now_utc())}]}
+        if os.environ.get('TEST_FEED'):
+            feats = json.loads(pathlib.Path(os.environ['TEST_FEED']).read_text())['features']
+        else:
+            raw = lib.get(f'{lib.NWS}/alerts/active?status=actual&event=' + ','.join(w.replace(' ', '%20') for w in storms.KINDS), accept='application/geo+json')
+            feats = json.loads(raw).get('features', [])
+        ts = time.time()
+        listed = storms.storm_list(feats, now_utc())
+        first = listed[:8]
+        got = 0
+        try:
+            got = storms.build(first, out)
+            built = True
+        except Exception as e:  # noqa: BLE001  the blocks failing never loses the warning list
+            print(f'storm blocks failed: {e}')
+            built = False
+            for s in first:
+                for k in [k for k in s if k.startswith('_')]:
+                    del s[k]
+        lib.dump(out / 'storms' / 'index.json', {'schema': lib.SCHEMA, 'generated': iso(now_utc()), 'activeWarnings': len(listed),
+                                                'blocksBuilt': built, 'storms': first})
+        files = [{'path': 'storms/index.json', 'valid': iso(now_utc())}]
+        for s in first:
+            if s['block']:
+                files += [{'path': s['block']['levels'], 'valid': s['blockTime']}, {'path': s['block']['json'], 'valid': s['blockTime']}]
+        frag['storms'] = {'generated': iso(now_utc()), 'activeWarnings': len(listed), 'blocksBuilt': built, 'files': files}
+        sizes = [p.stat().st_size for p in (out / 'storms').rglob('*.png')]
+        print(f'MEASURE task=storms warnings={len(listed)} blocks={sum(1 for s in first if s["block"])} fetchedBytes={got} seconds={time.time() - ts:.1f} '
+              f'largestBlock={max(sizes) if sizes else 0} blockBytes={sum(sizes)}')
     except Exception as e:  # noqa: BLE001  the warning list failing never loses the rain field
         print(f'alerts failed: {e}')
     lib.dump(out / 'fragment.json', frag)
@@ -333,6 +366,37 @@ def test():
         worst[layer] = err
         assert err <= allowed + 1e-9, f'{layer}: error {err} is over {allowed}'
         print(f'TEST {layer}: largest error {err:.4f}, allowed {allowed}')
+    # the storm list: 10 warnings, 2 of them Tornado Warnings, give 8 storms with the 2 first (8.2)
+    now = now_utc()
+    feed = []
+    for n in range(10):
+        tor = n in (4, 7)
+        feed.append({'geometry': {'type': 'Polygon', 'coordinates': [[[-84.5, 33.66], [-84.44, 33.9], [-83.92, 34.06], [-83.86, 33.84], [-84.5, 33.66]]]},
+                     'properties': {'event': storms.KINDS[0 if tor else 1], 'messageType': 'Alert', 'sent': iso(now - dt.timedelta(minutes=n)),
+                                    'ends': iso(now + dt.timedelta(minutes=30)),
+                                    'parameters': {'VTEC': [f'/O.NEW.KFFC.{"TO" if tor else "SV"}.W.{100 + n:04d}.260619T0138Z-260619T0300Z/'],
+                                                   'maxWindGust': [f'{60 + n} MPH'], 'maxHailSize': ['Up to .75'],
+                                                   'thunderstormDamageThreat': ['CONSIDERABLE'] if n == 9 else []}}})
+    feed.append(dict(feed[0], properties=dict(feed[0]['properties'], ends=iso(now - dt.timedelta(minutes=1)), parameters={'VTEC': ['/O.NEW.KFFC.SV.W.0999.260619T0138Z-260619T0300Z/']})))
+    feed.append(dict(feed[1], properties=dict(feed[1]['properties'], sent=iso(now), messageType='Cancel')))
+    got = storms.storm_list(feed, now)
+    assert len(got) == 9 and [s['kind'] for s in got[:8]] == [storms.KINDS[0]] * 2 + [storms.KINDS[1]] * 6, [s['id'] for s in got]
+    assert got[2]['id'] == 'kffc-sv-0109' and got[3]['maxWindGust'] == 68 and got[0]['maxHailSize'] == 0.75, got[2:4]
+    assert all(s['id'] not in ('kffc-sv-0999', 'kffc-sv-0101') for s in got)
+    print('TEST storm list: 10 warnings give 8 storms, the 2 Tornado Warnings first; ended and cancelled ones dropped')
+    box = storms.box_for(feed[0]['geometry']['coordinates'][0])
+    assert box == {'west': -84.83, 'south': 33.32, 'east': -83.53, 'north': 34.4, 'columns': 130, 'rows': 108, 'sideKm': 120.0}, box
+    dbz = np.array([[-999.0, -99.0, -9.75, -9.5, 20.0, 62.0, 200.0, np.nan]])
+    assert storms.to_bytes(dbz).tolist() == [[0, 0, 0, 1, 60, 144, 255, 0]], storms.to_bytes(dbz).tolist()
+    lon, lat = storms.centres(box)
+    mask = storms.inside(feed[0]['geometry']['coordinates'][0], lon, lat)
+    assert mask[int(round((34.4 - 0.005 - 33.862) / 0.01)), int(round((-84.177 + 84.83 - 0.005) / 0.01))] and not mask[0, 0]
+    levels = [storms.to_bytes(np.full((108, 130), 30.0 + n)) for n in range(33)]
+    back = lib.unpng(storms.block_png(levels))
+    assert back.shape == (108, 33 * 130) and (back[:, 130 * 5:130 * 6] == levels[5]).all()
+    prof = storms.profile(levels, mask, lon, lat)
+    assert len(prof) == 33 and prof[0]['maxDbz'] == 30.0 and prof[0]['areaKm2'] > 1000 and abs(prof[0]['centre'][0] + 84.177) < 0.02, prof[0]
+    print(f'TEST storm box, bytes, slices and profile: box {box["columns"]} by {box["rows"]}, area inside the polygon {prof[0]["areaKm2"]} square km, centre {prof[0]["centre"]}')
     print('TEST pass')
 
 
@@ -348,3 +412,5 @@ if __name__ == '__main__':
         task_forecast(pathlib.Path(sys.argv[2]), sys.argv[3])
     elif cmd == 'test':
         test()
+    elif cmd == 'real-error':
+        real_error(sys.argv[2], int(sys.argv[3]))

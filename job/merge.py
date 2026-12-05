@@ -47,8 +47,23 @@ def merge(task, out, site):
                     p.unlink()
             fam['rain'] = frag['rain'] | {'files': files}
         if 'storms' in frag:
-            shutil.rmtree(site / 'storms', ignore_errors=True)
+            # the new list and blocks, plus the one block before of each storm still listed, so a
+            # browser holding the index of five minutes ago still finds its files
+            old = site / 'storms.old'
+            shutil.rmtree(old, ignore_errors=True)
+            if (site / 'storms').exists():
+                (site / 'storms').rename(old)
             shutil.copytree(out / 'storms', site / 'storms')
+            for d in [p for p in (site / 'storms').iterdir() if p.is_dir()]:
+                if (old / d.name).is_dir():
+                    for p in (old / d.name).iterdir():
+                        if not (d / p.name).exists():
+                            shutil.copy2(p, d / p.name)
+                stamps = sorted({p.name[:14] for p in d.iterdir()})
+                for p in list(d.iterdir()):
+                    if p.name[:14] not in stamps[-2:]:
+                        p.unlink()
+            shutil.rmtree(old, ignore_errors=True)
             fam['storms'] = frag['storms']
     if task == 'now' and 'now' in frag:
         v = frag['now']['meta'].split('/')[1]

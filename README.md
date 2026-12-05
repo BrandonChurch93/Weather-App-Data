@@ -25,7 +25,8 @@ Base address: `https://brandonchurch93.github.io/Weather-App-Data/`
 | `forecast/{run}/` | Map fields for the next hours, from NOAA's HRRR model. |
 | `now/{valid}/` | Map fields for the current hour, from HRRR. |
 | `rain/` | Rain rate now, from NOAA's MRMS radar mosaic. |
-| `storms/index.json` | The active tornado and severe thunderstorm warnings, from the National Weather Service warnings feed. The per-storm radar blocks from MRMS are planned and not built yet. |
+| `storms/index.json` | The active tornado and severe thunderstorm warnings, from the National Weather Service warnings feed. `blocksBuilt` is true when the radar blocks below were built on that run. |
+| `storms/{id}/{time}-levels.png`, `storms/{id}/{time}.json` | For each warning, at most 8 at a time (tornado warnings first, then the highest wind gust tag, then the newest), a box of radar reflectivity round the warning polygon on all 33 MRMS height levels, with the echo top, a profile by height, and the matching ProbSevere cell's flash rate and motion. Built only while a warning is in force. |
 | `sky/aurora.json` | NOAA's northern lights forecast, cut to the lower 48. |
 
 ## Sources and credit

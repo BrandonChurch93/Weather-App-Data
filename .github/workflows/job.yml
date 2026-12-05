@@ -15,6 +15,9 @@ on:
       force_long:
         description: 'Test switch: true does the now and forecast tasks again even when they are published'
         default: 'false'
+      test_storms:
+        description: 'Test switch: true also builds storm blocks from a test feed, checks one real hour, and stores the result without publishing it'
+        default: 'false'
       skip_long:
         description: 'Test switch: true leaves the now and forecast tasks out'
         default: 'false'
@@ -40,6 +43,19 @@ jobs:
         with:
           name: task-rain-${{ github.run_id }}-${{ github.run_attempt }}
           path: out
+          retention-days: 1
+      - name: Test switch, storm blocks from a test feed (stored, never published) and the packing check on a real hour
+        if: ${{ inputs.test_storms == 'true' }}
+        run: |
+          (cd job && python testfeed.py ../feed.json 10)
+          TEST_FEED=feed.json python job/tasks.py rain out-test
+          KEY=$(python job/due.py forecast | grep '^key=' | cut -d= -f2)
+          python job/tasks.py real-error "$KEY" 9
+      - if: ${{ inputs.test_storms == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-storms-${{ github.run_id }}-${{ github.run_attempt }}
+          path: out-test
           retention-days: 1
       - name: Once a week, one date line, so the schedule is never switched off
         run: |
