@@ -21,7 +21,9 @@ def main():
         tasks.due(sys.argv[1])
     out = dict(l.split('=', 1) for l in buf.getvalue().strip().split('\n'))
     have = 'false'
-    if out.get('due') == 'true':
+    if os.environ.get('FORCE') == 'true' and out.get('key'):  # test switch: do the task again
+        out['due'] = 'true'
+    elif out.get('due') == 'true':
         try:
             r = subprocess.run(['gh', 'api', f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/artifacts?name=task-{sys.argv[1]}-{out["key"]}&per_page=5'],
                                capture_output=True, text=True, timeout=60)

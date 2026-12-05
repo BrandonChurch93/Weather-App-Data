@@ -12,6 +12,9 @@ on:
       hold_forecast_minutes:
         description: 'Test switch: hold the forecast task this many minutes before it publishes'
         default: '0'
+      force_long:
+        description: 'Test switch: true does the now and forecast tasks again even when they are published'
+        default: 'false'
       skip_long:
         description: 'Test switch: true leaves the now and forecast tasks out'
         default: 'false'
@@ -23,6 +26,7 @@ permissions:
 env:
   GH_TOKEN: ${{ github.token }}
   FETCH_SWPC: 'true'
+  FORCE: ${{ inputs.force_long }}
 jobs:
   rain:
     runs-on: ubuntu-latest
