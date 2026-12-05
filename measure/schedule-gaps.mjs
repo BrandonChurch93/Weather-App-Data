@@ -22,12 +22,14 @@ const gaps = [];
 for (let i = 1; i < runs.length; i++) gaps.push(minutes(runs[i].created - runs[i - 1].created));
 const sorted = [...gaps].sort((a, b) => a - b);
 const pick = (q) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : null);
-// How late: the distance from each start to the 5 minute mark before it.
-const late = runs.map((r) => minutes(r.created % 300000)).sort((a, b) => a - b);
+// How late: the distance from each start to the scheduled mark before it (minutes 3, 8, 13 and so on of the hour).
+const late = runs.map((r) => minutes((r.created - 180000) % 300000)).sort((a, b) => a - b);
 const span = runs.length ? minutes(runs[runs.length - 1].created - runs[0].created) : 0;
 
 console.log(JSON.stringify({
   workflow, repo,
+  firstTen: runs.slice(0, 10).map((r) => new Date(r.created).toISOString()),
+  firstTenGapMinutes: gaps.slice(0, 9),
   runs: runs.length,
   first: runs.length ? new Date(runs[0].created).toISOString() : null,
   last: runs.length ? new Date(runs[runs.length - 1].created).toISOString() : null,

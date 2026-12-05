@@ -13,6 +13,10 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Everything that deploys Pages is in the one group, so two deployments never overlap.
+    concurrency:
+      group: publish
+      cancel-in-progress: false
     environment:
       name: github-pages
     strategy:

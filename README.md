@@ -8,7 +8,7 @@ Weather App shows real weather from free United States government sources that n
 
 | Path | What it is |
 |---|---|
-| `.github/workflows/job.yml` | The one workflow of the job. It starts every 5 minutes, looks at what is already published and at what NOAA has posted, and does every task that is due. |
+| `.github/workflows/job.yml` | The one workflow of the job. It is scheduled every 5 minutes (at minutes 3, 8, 13 and so on of the hour), looks at what is already published and at what NOAA has posted, and does every task that is due. |
 | `job/` | The job's code: `tasks.py` (the tasks), `lib.py` (fetching, decoding, the grid, packing), `due.py` (is a task due), `merge.py` and `publish.sh` (put one task's files into the published bundle). |
 | `.github/workflows/measure-*.yml`, `measure/` | Short measures of the schedule, the runner and the publishing limits. They switch themselves off when they end. |
 | `keepalive.txt` | One date line a week, so the schedule is never switched off for want of activity. It is the only path the job commits. |

@@ -15,7 +15,9 @@ api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > task.zip
 unzip -q task.zip -d task
 
 # GitHub lists these by id, and ids do not follow time, so the newest is found by its creation time over every page.
-BID=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[]|select(.expired==false)|select(.name|startswith("github-pages"))|[.created_at,.id]|@tsv' | sort | tail -n 1 | cut -f2)
+LAST=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[]|select(.expired==false)|select(.name|startswith("github-pages"))|[.created_at,.id]|@tsv' | sort | tail -n 1)
+BID=$(echo "$LAST" | cut -f2)
+MADE=$(echo "$LAST" | cut -f1)
 if [ -n "$BID" ]; then
   api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BID/zip" > bundle.zip
   unzip -q bundle.zip -d bundle
@@ -26,3 +28,13 @@ else
 fi
 python3 job/merge.py "$TASK" task site
 rm -rf task task.zip bundle bundle.zip
+
+# Pages lost two deployments that came as the 4th and 5th inside about 75 seconds, so two
+# deployments are kept at least 60 seconds apart. A bundle is uploaded a few seconds before
+# its deployment, so this one waits until the last bundle is 70 seconds old.
+if [ -n "${MADE:-}" ]; then
+  AGE=$(( $(date -u +%s) - $(date -u -d "$MADE" +%s) ))
+  WAIT=$(( AGE < 70 ? 70 - AGE : 0 ))
+  echo "MEASURE spacing lastBundleAgeSeconds=$AGE waitedSeconds=$WAIT"
+  sleep "$WAIT"
+fi

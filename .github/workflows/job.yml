@@ -1,4 +1,4 @@
-# The scheduled job. It starts every 5 minutes, looks at what is published and at what NOAA
+# The scheduled job. It is scheduled every 5 minutes (at minutes 3, 8, 13 and so on of the hour), looks at what is published and at what NOAA
 # has posted, and does every task that is due. It does not trust the time it was started.
 # Runs may overlap; publishes may not: every publish is a job in the one concurrency group
 # "publish", and just before it publishes it fetches the newest bundle again and replaces
@@ -6,7 +6,7 @@
 name: job
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '3-58/5 * * * *'
   workflow_dispatch:
     inputs:
       hold_forecast_minutes:
