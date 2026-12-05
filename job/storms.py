@@ -202,12 +202,22 @@ def build(storms, out, log=print):
     with ThreadPoolExecutor(8) as pool:
         lists = list(pool.map(lambda l: recent(f'CONUS/MergedReflectivityQC_{l}', f'MRMS_MergedReflectivityQC_{l}_'), LEVELS))
         tops = recent('CONUS/EchoTop_18_00.50', 'MRMS_EchoTop_18_00.50_')
-        ref = lists[0][-1][0] if lists[0] else None
-        keys = []
-        for names in lists:
-            near = [(abs((t - ref).total_seconds()), k) for t, k in names] if ref else []
-            near = [n for n in near if n[0] <= 90]
-            keys.append(min(near)[1] if near else None)
+        # The levels of one scan post over about a minute. The newest scan is used only once all of its
+        # levels are posted; until then the one before it is, so a block is never built half posted.
+        ref, keys = None, [None] * len(LEVELS)
+        for t0 in sorted({t for names in lists for t, _ in names}, reverse=True)[:240]:
+            pick = []
+            for names in lists:
+                near = sorted((abs((t - t0).total_seconds()), k) for t, k in names if abs((t - t0).total_seconds()) <= 45)
+                pick.append(near[0][1] if near else None)
+            have = sum(1 for k in pick if k)
+            if have > sum(1 for k in keys if k):
+                ref, keys = t0, pick
+            if have == len(LEVELS):
+                break
+        if ref is not None:  # the block's time is its lowest posted level's time
+            low = next(k for k in keys if k)
+            ref = next(t for names in lists for t, k in names if k == low)
         raw = list(pool.map(lambda k: lib.get(f'{lib.MRMS}/{k}') if k else None, keys))
     for n, gz in enumerate(raw):  # decoding stays in this thread, one whole field at a time
         if gz is None:
