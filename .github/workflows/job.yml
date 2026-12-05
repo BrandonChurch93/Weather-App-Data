@@ -17,7 +17,7 @@ on:
         default: 'false'
 permissions:
   contents: write
-  actions: read
+  actions: write
   pages: write
   id-token: write
 env:
@@ -68,6 +68,7 @@ jobs:
       - uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-rain-${{ github.run_id }}-${{ github.run_attempt }}
+      - run: bash job/tidy.sh
 
   now:
     if: ${{ inputs.skip_long != 'true' }}
@@ -114,6 +115,7 @@ jobs:
       - uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-now-${{ github.run_id }}-${{ github.run_attempt }}
+      - run: bash job/tidy.sh
 
   forecast:
     if: ${{ inputs.skip_long != 'true' }}
@@ -162,3 +164,4 @@ jobs:
       - uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-forecast-${{ github.run_id }}-${{ github.run_attempt }}
+      - run: bash job/tidy.sh

@@ -14,7 +14,8 @@ ID=$(api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME&per_page=5" --jq
 api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > task.zip
 unzip -q task.zip -d task
 
-BID=$(api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '[.artifacts[]|select(.expired==false)|select(.name|startswith("github-pages"))][0].id // empty')
+# GitHub lists these by id, and ids do not follow time, so the newest is found by its creation time over every page.
+BID=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[]|select(.expired==false)|select(.name|startswith("github-pages"))|[.created_at,.id]|@tsv' | sort | tail -n 1 | cut -f2)
 if [ -n "$BID" ]; then
   api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BID/zip" > bundle.zip
   unzip -q bundle.zip -d bundle
