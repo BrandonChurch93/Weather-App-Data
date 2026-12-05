@@ -11,7 +11,7 @@
 # younger run and takes the chain over.
 set -uo pipefail
 INTERVAL=${INTERVAL_SECONDS:-600}
-LEAD=${LEAD_SECONDS:-8}          # a started run appears a few seconds after the call
+LEAD=${LEAD_SECONDS:-2}          # measured Dec 5, 2026: the next run is created inside the second of the call
 api() { gh api -H 'Accept: application/vnd.github+json' "$@"; }
 younger() {
   api "repos/$GITHUB_REPOSITORY/actions/workflows/job.yml/runs?per_page=30" \
