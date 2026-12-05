@@ -23,5 +23,5 @@ if [ -n "$BID" ]; then
 else
   echo "no bundle yet: starting empty"
 fi
-python job/tasks.py merge "$TASK" task site
+python3 job/merge.py "$TASK" task site
 rm -rf task task.zip bundle bundle.zip
