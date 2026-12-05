@@ -1,0 +1,44 @@
+# Weather-App-Data
+
+The scheduled weather job for [Weather App](https://github.com/BrandonChurch93/Weather-App).
+
+Weather App shows real weather from free United States government sources that need no key. Some of those sources are too large for a phone, or cannot be read by a browser. This repo holds the job that fetches them on a schedule, repacks them small and publishes the result as plain files.
+
+## What is here
+
+| Path | What it is |
+|---|---|
+| `.github/workflows/job.yml` | The one workflow of the job. It starts every 5 minutes, looks at what is already published and at what NOAA has posted, and does every task that is due. |
+| `job/` | The job's code. |
+| `.github/workflows/measure-*.yml`, `measure/` | Short measures of the schedule, the runner and the publishing limits. They switch themselves off when they end. |
+| `keepalive.txt` | One date line a week, so the schedule is never switched off for want of activity. It is the only path the job commits. |
+
+## What it publishes
+
+The job publishes to GitHub Pages straight from the workflow. It makes no commit for data.
+
+Base address: `https://brandonchurch93.github.io/Weather-App-Data/`
+
+| File | Holds |
+|---|---|
+| `index.json` | The only file with a fixed name. For each family: when it was written, its files, and the source's own time. |
+| `forecast/{run}/` | Map fields for the next hours, from NOAA's HRRR model. |
+| `now/{valid}/` | Map fields for the current hour, from HRRR. |
+| `rain/` | Rain rate now, from NOAA's MRMS radar mosaic. |
+| `storms/` | One block per warned storm, from MRMS and the National Weather Service warnings feed. |
+| `sky/aurora.json` | NOAA's northern lights forecast, cut to the lower 48. |
+
+## Sources and credit
+
+- National Weather Service: `https://api.weather.gov`
+- NOAA HRRR: `https://noaa-hrrr-bdp-pds.s3.amazonaws.com`
+- NOAA MRMS and ProbSevere: `https://noaa-mrms-pds.s3.amazonaws.com`
+- NOAA Space Weather Prediction Center: `https://services.swpc.noaa.gov`
+
+The data is public NOAA data, repacked. It is altered (cut, resampled and rounded) and is not the original. No endorsement by NOAA or the National Weather Service is implied.
+
+## Rules of the job
+
+- No key, no secret, no paid service. Its only credential is the token GitHub gives every workflow run.
+- Every call it makes sends `User-Agent: Weather-App-Data (https://github.com/BrandonChurch93/Weather-App)`.
+- This repo stays public for as long as the app is up: the app reads these files.

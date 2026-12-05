@@ -1,0 +1,26 @@
+# Measure: how late a job scheduled every 5 minutes truly starts.
+# An empty run. It switches itself off at END.
+# Read the result with: node measure/schedule-gaps.mjs
+name: measure-schedule
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Tick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          END: '2026-12-06T07:00:00Z'
+        run: |
+          echo "event=$GITHUB_EVENT_NAME started=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          if [ "$(date -u +%s)" -ge "$(date -u -d "$END" +%s)" ]; then
+            gh workflow disable measure-schedule.yml -R "$GITHUB_REPOSITORY"
+            echo "ended: the measure is over and the schedule is switched off"
+          fi
