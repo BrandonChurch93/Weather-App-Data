@@ -1,5 +1,9 @@
-# The scheduled job. It is scheduled every 5 minutes (at minutes 3, 8, 13 and so on of the hour), looks at what is published and at what NOAA
+# The job. A run starts every 10 minutes, looks at what is published and at what NOAA
 # has posted, and does every task that is due. It does not trust the time it was started.
+# What starts a run: the run before it (the job "next" at the foot of this file, job/next.sh).
+# GitHub's schedule started no run in this repo in its first 5.5 hours (measured Dec 5, 2026),
+# so the cron line below is kept only as a restart: if it ever fires, that run takes the chain over.
+# To start the chain by hand: gh workflow run job.yml
 # Runs may overlap; publishes may not: every publish is a job in the one concurrency group
 # "publish", and just before it publishes it fetches the newest bundle again and replaces
 # only its own task's files.
@@ -8,7 +12,7 @@
 name: job
 on:
   schedule:
-    - cron: '3-58/5 * * * *'
+    - cron: '3-53/10 * * * *'
   workflow_dispatch:
     inputs:
       hold_forecast_minutes:
@@ -217,3 +221,18 @@ jobs:
         with:
           artifact_name: github-pages-forecast-${{ github.run_id }}-${{ github.run_attempt }}
       - run: bash job/tidy.sh
+
+  # Starts the next run 10 minutes after this one started. It has no needs, so it runs
+  # from the start and no failed or long task can stop it. One group: only one run at a
+  # time holds the chain, and a run that finds a younger run ends without starting one.
+  next:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: chain
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the next run
+        if: always()
+        run: bash job/next.sh
