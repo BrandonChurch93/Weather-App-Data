@@ -3,6 +3,8 @@
 # Runs may overlap; publishes may not: every publish is a job in the one concurrency group
 # "publish", and just before it publishes it fetches the newest bundle again and replaces
 # only its own task's files.
+# A publish that waits its turn is kept (queue: max): by default a newer waiting publish
+# cancels an older waiting one, and that lost the publish of "now" in run 47490898253.
 name: job
 on:
   schedule:
@@ -75,6 +77,7 @@ jobs:
     concurrency:
       group: publish
       cancel-in-progress: false
+      queue: max
     environment:
       name: github-pages
     steps:
@@ -131,6 +134,7 @@ jobs:
     concurrency:
       group: publish
       cancel-in-progress: false
+      queue: max
     environment:
       name: github-pages
     steps:
@@ -189,6 +193,7 @@ jobs:
     concurrency:
       group: publish
       cancel-in-progress: false
+      queue: max
     environment:
       name: github-pages
     steps:
