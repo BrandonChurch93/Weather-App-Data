@@ -9,7 +9,7 @@ Weather App shows real weather from free United States government sources that n
 | Path | What it is |
 |---|---|
 | `.github/workflows/job.yml` | The one workflow of the job. It starts every 5 minutes, looks at what is already published and at what NOAA has posted, and does every task that is due. |
-| `job/` | The job's code. |
+| `job/` | The job's code: `tasks.py` (the tasks), `lib.py` (fetching, decoding, the grid, packing), `due.py` (is a task due), `merge.py` and `publish.sh` (put one task's files into the published bundle). |
 | `.github/workflows/measure-*.yml`, `measure/` | Short measures of the schedule, the runner and the publishing limits. They switch themselves off when they end. |
 | `keepalive.txt` | One date line a week, so the schedule is never switched off for want of activity. It is the only path the job commits. |
 
@@ -25,7 +25,7 @@ Base address: `https://brandonchurch93.github.io/Weather-App-Data/`
 | `forecast/{run}/` | Map fields for the next hours, from NOAA's HRRR model. |
 | `now/{valid}/` | Map fields for the current hour, from HRRR. |
 | `rain/` | Rain rate now, from NOAA's MRMS radar mosaic. |
-| `storms/` | One block per warned storm, from MRMS and the National Weather Service warnings feed. |
+| `storms/index.json` | The active tornado and severe thunderstorm warnings, from the National Weather Service warnings feed. The per-storm radar blocks from MRMS are planned and not built yet. |
 | `sky/aurora.json` | NOAA's northern lights forecast, cut to the lower 48. |
 
 ## Sources and credit
