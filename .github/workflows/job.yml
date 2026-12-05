@@ -1,0 +1,164 @@
+# The scheduled job. It starts every 5 minutes, looks at what is published and at what NOAA
+# has posted, and does every task that is due. It does not trust the time it was started.
+# Runs may overlap; publishes may not: every publish is a job in the one concurrency group
+# "publish", and just before it publishes it fetches the newest bundle again and replaces
+# only its own task's files.
+name: job
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      hold_forecast_minutes:
+        description: 'Test switch: hold the forecast task this many minutes before it publishes'
+        default: '0'
+      skip_long:
+        description: 'Test switch: true leaves the now and forecast tasks out'
+        default: 'false'
+permissions:
+  contents: write
+  actions: read
+  pages: write
+  id-token: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  FETCH_SWPC: 'true'
+jobs:
+  rain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q -r job/requirements.txt
+      - run: python job/tasks.py test
+      - run: python job/tasks.py rain out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: task-rain-${{ github.run_id }}-${{ github.run_attempt }}
+          path: out
+          retention-days: 1
+      - name: Once a week, one date line, so the schedule is never switched off
+        run: |
+          LAST=$(tail -n 1 keepalive.txt)
+          if [ $(( ( $(date -u +%s) - $(date -u -d "$LAST" +%s) ) / 86400 )) -ge 7 ]; then
+            date -u +%Y-%m-%d >> keepalive.txt
+            git config user.name 'Brandon Church'
+            git config user.email '200545962+BrandonChurch93@users.noreply.github.com'
+            git add keepalive.txt
+            git commit -m 'Weekly date line'
+            git push || echo 'the date line was not pushed; the next run tries again'
+          fi
+  publish-rain:
+    needs: rain
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash job/publish.sh rain task-rain-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+          name: github-pages-rain-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 1
+      - uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-rain-${{ github.run_id }}-${{ github.run_attempt }}
+
+  now:
+    if: ${{ inputs.skip_long != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: now
+      cancel-in-progress: false
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+      key: ${{ steps.due.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q -r job/requirements.txt
+      - id: due
+        run: python job/due.py now | tee -a "$GITHUB_OUTPUT"
+      - if: steps.due.outputs.due == 'true' && steps.due.outputs.have != 'true'
+        run: python job/tasks.py now out ${{ steps.due.outputs.key }}
+      - if: steps.due.outputs.due == 'true' && steps.due.outputs.have != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: task-now-${{ steps.due.outputs.key }}
+          path: out
+          retention-days: 1
+          overwrite: true
+  publish-now:
+    needs: [now, publish-rain]
+    if: ${{ always() && needs.now.outputs.due == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash job/publish.sh now task-now-${{ needs.now.outputs.key }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+          name: github-pages-now-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 1
+      - uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-now-${{ github.run_id }}-${{ github.run_attempt }}
+
+  forecast:
+    if: ${{ inputs.skip_long != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency:
+      group: forecast
+      cancel-in-progress: false
+    outputs:
+      due: ${{ steps.due.outputs.due }}
+      key: ${{ steps.due.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q -r job/requirements.txt
+      - id: due
+        run: python job/due.py forecast | tee -a "$GITHUB_OUTPUT"
+      - if: steps.due.outputs.due == 'true' && steps.due.outputs.have != 'true'
+        env:
+          HOLD_FORECAST_MINUTES: ${{ inputs.hold_forecast_minutes }}
+        run: python job/tasks.py forecast out ${{ steps.due.outputs.key }}
+      - if: steps.due.outputs.due == 'true' && steps.due.outputs.have != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: task-forecast-${{ steps.due.outputs.key }}
+          path: out
+          retention-days: 1
+          overwrite: true
+  publish-forecast:
+    needs: [forecast, publish-rain]
+    if: ${{ always() && needs.forecast.outputs.due == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash job/publish.sh forecast task-forecast-${{ needs.forecast.outputs.key }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+          name: github-pages-forecast-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 1
+      - uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-forecast-${{ github.run_id }}-${{ github.run_attempt }}

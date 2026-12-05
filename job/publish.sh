@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Puts one task's files into the newest published bundle. Runs inside the publish job,
+# which is the only place a publish may happen (one concurrency group, see job.yml).
+#   job/publish.sh TASK ARTIFACT_NAME
+# It fetches the task's files and the newest bundle with the run's own token, never from
+# the public address, and leaves the merged bundle in ./site
+set -euo pipefail
+TASK="$1"; NAME="$2"
+api() { gh api -H 'Accept: application/vnd.github+json' "$@"; }
+
+rm -rf task site bundle && mkdir -p task site bundle
+ID=$(api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME&per_page=5" --jq '[.artifacts[]|select(.expired==false)][0].id // empty')
+[ -n "$ID" ] || { echo "the task files $NAME are not there"; exit 1; }
+api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > task.zip
+unzip -q task.zip -d task
+
+BID=$(api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '[.artifacts[]|select(.expired==false)|select(.name|startswith("github-pages"))][0].id // empty')
+if [ -n "$BID" ]; then
+  api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BID/zip" > bundle.zip
+  unzip -q bundle.zip -d bundle
+  tar -xf bundle/artifact.tar -C site
+  echo "started from bundle $BID"
+else
+  echo "no bundle yet: starting empty"
+fi
+python job/tasks.py merge "$TASK" task site
+rm -rf task task.zip bundle bundle.zip
