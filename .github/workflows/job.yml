@@ -36,6 +36,9 @@ on:
       skip_long:
         description: 'Test switch: true leaves the now and forecast tasks out'
         default: 'false'
+      test_not_landed:
+        description: 'Test switch: true reads every publish as not shown at the public address, so the failure path runs; its date line goes to a branch test-newid-RUN, never to main. Use it with skip_long true'
+        default: 'false'
 permissions:
   contents: write
   actions: write
@@ -45,6 +48,7 @@ env:
   GH_TOKEN: ${{ github.token }}
   FETCH_SWPC: 'true'
   FORCE: ${{ inputs.force_long }}
+  TEST_NOT_LANDED: ${{ inputs.test_not_landed }}
 jobs:
   rain:
     runs-on: ubuntu-latest

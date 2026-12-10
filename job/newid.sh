@@ -18,8 +18,12 @@ git config user.name 'Brandon Church'
 git config user.email '200545962+BrandonChurch93@users.noreply.github.com'
 git add keepalive.txt
 git commit -q -m 'A date line, so the next deployments carry a new ID'
-if git push -q; then
-  echo "MEASURE newId made=yes commit=$(git rev-parse --short HEAD) newestCommitAgeSeconds=$AGE"
+# Under the test switch (job.yml, test_not_landed) the date line goes to a branch of its own
+# and main is left as it is.
+TO="HEAD:refs/heads/$GITHUB_REF_NAME"
+[ "${TEST_NOT_LANDED:-}" != true ] || TO="HEAD:refs/heads/test-newid-$GITHUB_RUN_ID"
+if git push -q origin "$TO"; then
+  echo "MEASURE newId made=yes commit=$(git rev-parse --short HEAD) to=${TO#HEAD:refs/heads/} newestCommitAgeSeconds=$AGE"
 else
   echo 'MEASURE newId made=no the date line was not pushed; the next failed publish tries again'
 fi
