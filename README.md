@@ -9,7 +9,7 @@ Weather App shows real weather from free United States government sources that n
 | Path | What it is |
 |---|---|
 | `.github/workflows/job.yml` | The one workflow of the job. A run starts every 10 minutes, looks at what is already published and at what NOAA has posted, and does every task that is due. Each run starts the next one (`job/next.sh`); the cron line is kept as a restart. If the runs ever stop, `gh workflow run job.yml` starts them again. |
-| `job/` | The job's code: `tasks.py` (the tasks), `lib.py` (fetching, decoding, the grid, packing), `due.py` (is a task due), `merge.py` and `publish.sh` (put one task's files into the published bundle). |
+| `job/` | The job's code: `tasks.py` (the tasks), `lib.py` (fetching, decoding, the grid, packing), `due.py` (is a task due), `merge.py` and `publish.sh` (put one task's files into the published bundle), `deploy.js` (hands the bundle to Pages under an ID of its own), `landed.sh` (reads the public address after a publish; the publish fails if the address does not show it). |
 | `.github/workflows/measure-*.yml`, `measure/` | Short measures of the schedule, the runner and the publishing limits. They switch themselves off when they end. |
 | `keepalive.txt` | One date line a week, so the schedule is never switched off for want of activity. It is the only path the job commits. |
 
