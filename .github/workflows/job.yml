@@ -9,11 +9,15 @@
 # only its own task's files.
 # A publish that waits its turn is kept (queue: max): by default a newer waiting publish
 # cancels an older waiting one, and that lost the publish of "now" in run 47490898253.
-# A publish is done when the public address shows it, not when Pages says so: each bundle
-# goes to Pages under an ID of its own (job/deploy.js), then job/landed.sh reads index.json
-# at the public address, and the publish job fails if the stamp there is not the bundle's.
-# Before that, from Dec 8, 2026, 22:58 UTC, 495 deployments under one ID were answered
-# "succeed" and none reached the site, while every run ended green.
+# A publish is done when the public address shows it, not when Pages says so: after each
+# deployment job/landed.sh reads index.json at the public address, and the publish job fails
+# if the stamp there is not the bundle's. Before that, from Dec 8, 2026, 22:58 UTC, 495
+# deployments were answered "succeed" and none reached the site, while every run ended green.
+# Pages names a deployment by the run's commit, and it was the name 2423168 that no longer
+# went through: the first deployment under a new commit did (Dec 10, 03:09 UTC). A name per
+# deployment is not to be had (Pages answered 404 to one that was not the commit, run
+# 48461825797), so a publish that fails twice makes one new commit (job/newid.sh) and the
+# next run deploys under a new name.
 name: job
 on:
   schedule:
@@ -97,19 +101,15 @@ jobs:
           path: site
           name: github-pages-rain-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: 1
-      - name: Hand the bundle to Pages under an ID of its own and wait for Pages' own word
+      - uses: actions/deploy-pages@v4
         continue-on-error: true
-        uses: actions/github-script@v7
-        env:
-          ARTIFACT: github-pages-rain-${{ github.run_id }}-${{ github.run_attempt }}
-          TASK: rain
         with:
-          script: await require('./job/deploy.js')({ github, core, context })
+          artifact_name: github-pages-rain-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Does the public address show this publish
         id: landed
         continue-on-error: true
-        run: bash job/landed.sh 12
-      - name: It does not, so once more after 20 seconds, the way it was done before
+        run: bash job/landed.sh 6
+      - name: It does not, so once more after 20 seconds
         if: steps.landed.outcome == 'failure'
         run: sleep 20
       - if: steps.landed.outcome == 'failure'
@@ -117,9 +117,16 @@ jobs:
         uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-rain-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: A publish counts only when the public address shows it
+      - name: Does it now
+        id: again
         if: steps.landed.outcome == 'failure'
-        run: bash job/landed.sh 18
+        continue-on-error: true
+        run: bash job/landed.sh 6
+      - name: It still does not, so a new commit for the next run's ID, and this publish fails
+        if: steps.again.outcome == 'failure'
+        run: |
+          bash job/newid.sh
+          exit 1
       - run: bash job/tidy.sh
 
   now:
@@ -165,19 +172,15 @@ jobs:
           path: site
           name: github-pages-now-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: 1
-      - name: Hand the bundle to Pages under an ID of its own and wait for Pages' own word
+      - uses: actions/deploy-pages@v4
         continue-on-error: true
-        uses: actions/github-script@v7
-        env:
-          ARTIFACT: github-pages-now-${{ github.run_id }}-${{ github.run_attempt }}
-          TASK: now
         with:
-          script: await require('./job/deploy.js')({ github, core, context })
+          artifact_name: github-pages-now-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Does the public address show this publish
         id: landed
         continue-on-error: true
-        run: bash job/landed.sh 12
-      - name: It does not, so once more after 20 seconds, the way it was done before
+        run: bash job/landed.sh 6
+      - name: It does not, so once more after 20 seconds
         if: steps.landed.outcome == 'failure'
         run: sleep 20
       - if: steps.landed.outcome == 'failure'
@@ -185,9 +188,16 @@ jobs:
         uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-now-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: A publish counts only when the public address shows it
+      - name: Does it now
+        id: again
         if: steps.landed.outcome == 'failure'
-        run: bash job/landed.sh 18
+        continue-on-error: true
+        run: bash job/landed.sh 6
+      - name: It still does not, so a new commit for the next run's ID, and this publish fails
+        if: steps.again.outcome == 'failure'
+        run: |
+          bash job/newid.sh
+          exit 1
       - run: bash job/tidy.sh
 
   forecast:
@@ -235,19 +245,15 @@ jobs:
           path: site
           name: github-pages-forecast-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: 1
-      - name: Hand the bundle to Pages under an ID of its own and wait for Pages' own word
+      - uses: actions/deploy-pages@v4
         continue-on-error: true
-        uses: actions/github-script@v7
-        env:
-          ARTIFACT: github-pages-forecast-${{ github.run_id }}-${{ github.run_attempt }}
-          TASK: forecast
         with:
-          script: await require('./job/deploy.js')({ github, core, context })
+          artifact_name: github-pages-forecast-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Does the public address show this publish
         id: landed
         continue-on-error: true
-        run: bash job/landed.sh 12
-      - name: It does not, so once more after 20 seconds, the way it was done before
+        run: bash job/landed.sh 6
+      - name: It does not, so once more after 20 seconds
         if: steps.landed.outcome == 'failure'
         run: sleep 20
       - if: steps.landed.outcome == 'failure'
@@ -255,9 +261,16 @@ jobs:
         uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-forecast-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: A publish counts only when the public address shows it
+      - name: Does it now
+        id: again
         if: steps.landed.outcome == 'failure'
-        run: bash job/landed.sh 18
+        continue-on-error: true
+        run: bash job/landed.sh 6
+      - name: It still does not, so a new commit for the next run's ID, and this publish fails
+        if: steps.again.outcome == 'failure'
+        run: |
+          bash job/newid.sh
+          exit 1
       - run: bash job/tidy.sh
 
   # Starts the next run 10 minutes after this one started. It has no needs, so it runs
