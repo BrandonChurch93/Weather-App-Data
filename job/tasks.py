@@ -26,6 +26,7 @@ import storms
 UTC = dt.timezone.utc
 MPH = 2.2369363
 FAMILIES = {'rain': ['rain', 'storms'], 'now': ['now', 'sky'], 'forecast': ['forecast']}
+FORECAST_HOURS = range(2, 34)  # the hours of a run the forecast task reads
 FIELDS = [('temp', 'TMP', '2 m above ground'), ('u', 'UGRD', '10 m above ground'), ('v', 'VGRD', '10 m above ground'),
           ('gust', 'GUST', 'surface'), ('cloud', 'TCDC', 'entire atmosphere'), ('pres', 'MSLMA', 'mean sea level')]
 
@@ -69,16 +70,36 @@ def due(task):
                 print(f'key={key}')
                 return
     if task == 'forecast':
-        for back in range(0, 30):
-            run = t - dt.timedelta(hours=back)
-            if run.hour % 6 == 0 and lib.exists(hrrr_base(run, 33) + '.idx'):
-                key = f'{run:%Y%m%d%H}'
-                old = fam.get('forecast', {}).get('run', '')
-                print(f'due={"true" if key > old else "false"}')
-                print(f'key={key}')
-                return
+        is_due, key = forecast_due(fam.get('forecast', {}).get('run', ''), t, lambda run, h: lib.exists(hrrr_base(run, h) + '.idx'))
+        print(f'due={"true" if is_due else "false"}')
+        print(f'key={key}')
+        return
     print('due=false')
     print('key=')
+
+
+def forecast_due(old, t, up):
+    """(due, key) for the forecast task. old: the run published; t: this hour; up(run, hour): is that hour's index posted.
+
+    A run is taken only when the index of every hour the task reads is posted. NOAA does not post
+    the hours in order: on Dec 10, 2026, 01:32 UTC hour 33 of the 00 UTC run was up and hour 32 was
+    not, the task was called due on hour 33 alone and failed (run 48449226136). A newer run that is
+    not whole yet is passed over for an older whole one, which is due only if it is newer than the
+    one published.
+    """
+    for back in range(0, 30):
+        run = t - dt.timedelta(hours=back)
+        if run.hour % 6 or not up(run, FORECAST_HOURS[-1]):
+            continue
+        key = f'{run:%Y%m%d%H}'
+        if key <= old:
+            return False, key
+        with ThreadPoolExecutor(8) as pool:
+            missing = [h for h, there in zip(FORECAST_HOURS, pool.map(lambda h: up(run, h), FORECAST_HOURS)) if not there]
+        if not missing:
+            return True, key
+        print(f'MEASURE due forecast run={key} is not whole yet: hours {missing} are not posted', file=sys.stderr)
+    return False, ''
 
 
 # ---------- HRRR ----------
@@ -193,7 +214,7 @@ def task_sky(out):
 def task_forecast(out, key):
     run = parse_key(key)
     hold = float(os.environ.get('HOLD_FORECAST_MINUTES') or 0)
-    hours = range(2, 34)
+    hours = FORECAST_HOURS
     t0 = time.time()
     total, largest, entries, gm = 0, 0, [], None
 
@@ -397,6 +418,17 @@ def test():
     prof = storms.profile(levels, mask, lon, lat)
     assert len(prof) == 33 and prof[0]['maxDbz'] == 30.0 and prof[0]['areaKm2'] > 1000 and abs(prof[0]['centre'][0] + 84.177) < 0.02, prof[0]
     print(f'TEST storm box, bytes, slices and profile: box {box["columns"]} by {box["rows"]}, area inside the polygon {prof[0]["areaKm2"]} square km, centre {prof[0]["centre"]}')
+    # the forecast is due only on a run whose every hour is posted
+    hour = dt.datetime(2026, 12, 10, 1, tzinfo=UTC)
+    run00, run18 = hour.replace(hour=0), hour.replace(hour=18) - dt.timedelta(days=1)
+    posted = {(run00, h) for h in FORECAST_HOURS if h != 32} | {(run18, h) for h in FORECAST_HOURS}
+    up = lambda run, h: (run, h) in posted  # noqa: E731
+    assert forecast_due('2026120918', hour, up) == (False, '2026120918'), 'hour 32 of the 00 run is missing and the 18 run is published: not due'
+    assert forecast_due('2026120912', hour, up) == (True, '2026120918'), 'the 00 run is not whole: the whole 18 run is due over the 12 run'
+    posted.add((run00, 32))
+    assert forecast_due('2026120918', hour, up) == (True, '2026121000'), 'every hour of the 00 run is posted: due'
+    assert forecast_due('2026121000', hour, up) == (False, '2026121000') and forecast_due('', hour, lambda run, h: False) == (False, '')
+    print('TEST forecast due: a run with an hour not posted is passed over; whole, it is due; published, it is not')
     print('TEST pass')
 
 
