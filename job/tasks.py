@@ -429,6 +429,8 @@ def test():
     assert forecast_due('2026120918', hour, up) == (True, '2026121000'), 'every hour of the 00 run is posted: due'
     assert forecast_due('2026121000', hour, up) == (False, '2026121000') and forecast_due('', hour, lambda run, h: False) == (False, '')
     print('TEST forecast due: a run with an hour not posted is passed over; whole, it is due; published, it is not')
+    import merge
+    merge.test()
     print('TEST pass')
 
 
