@@ -12,10 +12,11 @@ PREFIX="${FAR_PREFIX:-task-far-}"
 api() { gh api -H 'Accept: application/vnd.github+json' "$@"; }
 run_of() { python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['run'])" "$1" 2>/dev/null || true; }
 
-LAST=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq ".artifacts[]|select(.expired==false)|select(.name|startswith(\"$PREFIX\"))|[.name,.id]|@tsv" | sort | tail -n 1)
+# The newest run by its name, and of two stores of one run the one made last (ids do not follow time).
+LAST=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq ".artifacts[]|select(.expired==false)|select(.name|startswith(\"$PREFIX\"))|[.name,.created_at,.id]|@tsv" | sort | tail -n 1)
 if [ -z "$LAST" ]; then echo "far: no baked files are stored; what is published stays"; exit 0; fi
 KEY=$(echo "$LAST" | cut -f1); KEY="${KEY#"$PREFIX"}"
-ID=$(echo "$LAST" | cut -f2)
+ID=$(echo "$LAST" | cut -f3)
 HAVE=$(run_of "$SITE/far/index.json")
 if [ -n "$HAVE" ] && [[ ! "$KEY" > "$HAVE" ]]; then echo "far: run $HAVE is published and nothing newer is stored"; exit 0; fi
 
