@@ -277,6 +277,19 @@ jobs:
           exit 1
       - run: bash job/tidy.sh
 
+  # The far field: the pressure of the coming hours where the country's field does not reach
+  # (job/far.py). It stands apart from every other task: no job needs it, and no step of it
+  # can fail the run (.github/actions/far), so a far failure ends as a warning in a green run
+  # and the far files published last stay. It makes no deployment: the next publish of any
+  # task carries its files along (job/far-ride.sh, called by job/publish.sh).
+  far:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/far
+
   # Starts the next run 10 minutes after this one started. It has no needs, so it runs
   # from the start and no failed or long task can stop it. One group: only one run at a
   # time holds the chain, and a run that finds a younger run ends without starting one.

@@ -1,0 +1,112 @@
+# The far field's check. A push to a branch named far-* runs it. It deploys nothing, commits
+# nothing and starts no other run; what it stores carries a test name that no publish reads.
+# Job "far": the very steps of the job "far" in job.yml (.github/actions/far), once whole and
+# once with the bake made to fail, which must leave the job green with a warning.
+# Job "ride": the publish script itself (job/publish.sh, with job/far-ride.sh inside it) on
+# the newest stored bundle and the newest rain files, in the runner's own folder; then the
+# ride alone with nothing newer, and failing, where the bundle must stay as it was.
+name: far-check
+on:
+  push:
+    branches: ['far-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  far:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      key: ${{ steps.whole.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python job/merge.py test
+      - id: whole
+        uses: ./.github/actions/far
+        with:
+          prefix: test-far-
+          force: 'true'
+      - name: The files were made and stored
+        shell: bash
+        run: |
+          [ "${{ steps.whole.outputs.bake }}" = success ] && [ "${{ steps.whole.outputs.store }}" = success ]
+          python job/far.py check out-far/far
+      - id: broken
+        uses: ./.github/actions/far
+        with:
+          prefix: test-broken-far-
+          force: 'true'
+          break: 'true'
+      - name: The failed bake stored nothing and did not fail the job
+        shell: bash
+        run: |
+          [ "${{ steps.broken.outputs.bake }}" = failure ] && [ "${{ steps.broken.outputs.store }}" = skipped ]
+          N=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=test-broken-far-${{ steps.broken.outputs.key }}&per_page=5" --jq '.total_count')
+          [ "$N" = 0 ] || { echo "a failed bake stored $N files"; exit 1; }
+          echo "MEASURE far-check failedBake=warning stored=0"
+  ride:
+    needs: far
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FAR_PREFIX: test-far-
+    steps:
+      - uses: actions/checkout@v4
+      - name: The publish script on the newest bundle and the newest rain files, with the ride; nothing is deployed
+        shell: bash
+        run: |
+          RAIN=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[]|select(.expired==false)|select(.name|startswith("task-rain-"))|[.created_at,.name]|@tsv' | sort | tail -n 1 | cut -f2)
+          [ -n "$RAIN" ] || { echo 'no rain files are stored'; exit 1; }
+          START=$(date +%s)
+          bash job/publish.sh rain "$RAIN" | tee publish.txt
+          grep -q "MEASURE far published run=${{ needs.far.outputs.key }}" publish.txt
+          python3 job/far.py check site/far
+          python3 - <<'PY'
+          import json, pathlib
+          idx = json.loads(pathlib.Path('site/index.json').read_text())
+          assert 'far' not in idx['families'], 'the far field is not a family of the list'
+          for name in ('rain', 'storms', 'now', 'forecast', 'sky'):
+              assert (pathlib.Path('site') / name).is_dir(), name
+          far = sum(p.stat().st_size for p in pathlib.Path('site/far').iterdir())
+          whole = sum(p.stat().st_size for p in pathlib.Path('site').rglob('*') if p.is_file())
+          print(f'MEASURE far-check bundleBytes={whole} farBytes={far} farFiles={len(list(pathlib.Path("site/far").iterdir()))}')
+          PY
+          echo "MEASURE far-check publishScriptSeconds=$(( $(date +%s) - START ))"
+      # How long the bundle takes to upload with the far field in it and without, by the same action a publish
+      # uses. The names do not begin with "github-pages", so no publish and no tidy ever reads or removes them
+      # (job/publish.sh, job/tidy.sh); they are gone after a day. Read the two steps' times off the run.
+      - name: A copy of the bundle without the far field
+        shell: bash
+        run: |
+          cp -r site site-without && rm -rf site-without/far
+          echo "MEASURE far-check withBytes=$(du -sb site | cut -f1) withoutBytes=$(du -sb site-without | cut -f1)"
+      - name: Upload of the bundle with the far field
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+          name: test-pages-with-far-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 1
+      - name: Upload of the bundle without the far field
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site-without
+          name: test-pages-without-far-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 1
+      - name: The ride again with nothing newer, then failing
+        shell: bash
+        run: |
+          sum() { (cd site && find . -type f -exec sha256sum {} + | sort | sha256sum); }
+          BEFORE=$(sum)
+          bash job/far-ride.sh site | tee again.txt
+          grep -q 'nothing newer is stored' again.txt
+          [ "$(sum)" = "$BEFORE" ] || { echo 'a ride with nothing newer changed the bundle'; exit 1; }
+          echo '{"run":"2000010100"}' > site/far/index.json
+          OLD=$(sum)
+          if GITHUB_REPOSITORY=BrandonChurch93/no-such-repo bash job/far-ride.sh site; then echo 'the failing ride did not fail'; exit 1; fi
+          echo "::warning::the far field was not refreshed in this publish; the far files published last stay"
+          [ "$(sum)" = "$OLD" ] || { echo 'a failed ride changed the bundle'; exit 1; }
+          bash job/far-ride.sh site
+          [ "$(sum)" = "$BEFORE" ] || { echo 'the ride did not put the same files back'; exit 1; }
+          echo "MEASURE far-check rideAgain=unchanged failedRide=unchanged"

@@ -29,6 +29,10 @@ fi
 python3 job/merge.py "$TASK" task site
 rm -rf task task.zip bundle bundle.zip
 
+# The far field (job/far.py) rides along. It may not fail or hold back this publish: when the
+# step fails, the far files published last stay as they are and the run says so in a warning.
+bash job/far-ride.sh site || echo "::warning::the far field was not refreshed in this publish; the far files published last stay"
+
 # Pages lost two deployments that came as the 4th and 5th inside about 75 seconds, so two
 # deployments are kept at least 60 seconds apart. A bundle is uploaded a few seconds before
 # its deployment, so this one waits until the last bundle is 70 seconds old.
