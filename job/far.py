@@ -7,7 +7,7 @@ does not reach (Alaska, Hawaii, Puerto Rico and the Virgin Islands).
   python job/far.py test           the packing, the picture and the check, with no network
 
 Source: GFS 0.25 degree, PRES at the surface, from NOAA's open bucket. No key.
-A run is read by byte range, about 0.9 MB an hour. Four runs a day.
+A run is read by byte range, about 0.9 MB an hour, 24 hours of it. Four runs a day.
 
 What is published, always under the same names, so nothing piles up:
   far/index.json    the list: the time it was made, the GFS run and its time, one entry an hour
@@ -49,9 +49,11 @@ BOXES = {
     'puerto-rico-virgin-islands': (17.0, 19.5, 291.5, 296.0),
 }
 OFFSET, STEP, HIGHEST, NO_DATA = 400.0, 0.02, 65534, 65535
-# The hours of a run that are baked. A run is posted about 3.5 hours after its time and the next one 6 hours
-# later; the app reads the hour nearest the clock and the seven after it. Hours 3 to 20 cover that with room.
-HOURS = range(3, 21)
+# The hours of a run that are baked. A run is posted about 4.5 hours after its time and the next one 6 hours
+# later; the app reads the hour nearest the clock and the seven after it. With one run missed, the last hour
+# asked for before the run after it is published is hour 24. Hours 3 to 26 hold that with 2 hours to spare,
+# and are the most that fit: a picture is named by its hour of the day, and a day has 24.
+HOURS = range(3, 27)
 RUNS_BACK = 5  # how many runs back from the clock are looked at: 30 hours
 PLACES = [('anchorage-ak', 61.2181, -149.9003), ('honolulu-hi', 21.3069, -157.8583), ('san-juan-pr', 18.4655, -66.1057)]
 
@@ -121,7 +123,8 @@ def due():
         is_due = True
     elif is_due and os.environ.get('GITHUB_REPOSITORY'):
         try:
-            r = subprocess.run(['gh', 'api', f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/artifacts?name=task-far-{key}&per_page=5'],
+            prefix = os.environ.get('FAR_PREFIX') or 'task-far-'
+            r = subprocess.run(['gh', 'api', f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/artifacts?name={prefix}{key}&per_page=5'],
                                capture_output=True, text=True, timeout=60)
             have = 'true' if any(not a['expired'] for a in json.loads(r.stdout).get('artifacts', [])) else 'false'
         except Exception:  # noqa: BLE001  not knowing means baking
@@ -265,6 +268,8 @@ def write(out, key, fields, made):
 
 
 def bake(out, key):
+    if os.environ.get('FAR_BREAK') == 'true':  # test switch: the bake fails, to show what a failure leaves behind
+        raise SystemExit('test switch: this bake is made to fail')
     run = parse_key(key)
     t0 = time.time()
     fields, fetched, series = [], 0, {p[0]: [] for p in PLACES}
@@ -357,20 +362,20 @@ def test():
         key = '2026121218'
         made = parse_key(key) + dt.timedelta(hours=4)
         files, worst = write(out, key, [(lead, field + lead * 0.1) for lead in HOURS], made)
-        assert len(files) == 18 and files[0] == {'path': 'far/pres-21.png', 'valid': '2026-12-12T21:00:00Z', 'bytes': files[0]['bytes']}
-        assert files[-1]['path'] == 'far/pres-14.png' and files[-1]['valid'] == '2026-12-13T14:00:00Z'
-        assert len({f['path'] for f in files}) == 18
+        assert len(files) == 24 and files[0] == {'path': 'far/pres-21.png', 'valid': '2026-12-12T21:00:00Z', 'bytes': files[0]['bytes']}
+        assert files[-1]['path'] == 'far/pres-20.png' and files[-1]['valid'] == '2026-12-13T20:00:00Z'
+        assert len({f['path'] for f in files}) == 24, 'each hour of the day names one picture'
         check(out / 'far')
         idx = json.loads((out / 'far' / 'index.json').read_text())
         assert idx['generated'] == '2026-12-12T22:00:00Z' and idx['runTime'] == '2026-12-12T18:00:00Z'
         # a second run written over the first leaves only its own names once the folder is replaced, as far-ride.sh does
-        (out / 'far' / 'pres-15.png').write_bytes(b'left over')
+        (out / 'far' / 'pres-x.png').write_bytes(b'left over')
         try:
             check(out / 'far')
             raise SystemExit('a file the list does not name went through the check')
         except AssertionError:
             pass
-        (out / 'far' / 'pres-15.png').unlink()
+        (out / 'far' / 'pres-x.png').unlink()
         (out / 'far' / 'pres-21.png').write_bytes(b'broken')
         try:
             check(out / 'far')

@@ -1,0 +1,60 @@
+# The far field's task, step by step (job/far.py). The job "far" in job.yml runs these steps,
+# and far-check.yml runs the very same ones on a branch, under a test name.
+# No step here can fail the job that uses it: a step that fails is let through, and the last
+# step says so in a warning. What was published last then stays.
+name: far
+description: Bakes the far field when a newer GFS run is posted, and stores the files for the next publish.
+inputs:
+  prefix:
+    description: 'The name the baked files are stored under, before the run key'
+    default: 'task-far-'
+  force:
+    description: 'Test switch: true bakes again even when this run is published or stored'
+    default: 'false'
+  break:
+    description: 'Test switch: true makes the bake fail'
+    default: 'false'
+outputs:
+  key:
+    description: 'The GFS run, YYYYMMDDHH'
+    value: ${{ steps.due.outputs.key }}
+  bake:
+    description: 'How the bake ended: success, failure or skipped'
+    value: ${{ steps.bake.outcome }}
+  store:
+    description: 'How storing the files ended: success, failure or skipped'
+    value: ${{ steps.store.outcome }}
+runs:
+  using: composite
+  steps:
+    - id: due
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FAR_PREFIX: ${{ inputs.prefix }}
+        FAR_FORCE: ${{ inputs.force }}
+      run: python job/far.py due | tee -a "$GITHUB_OUTPUT"
+    - id: bake
+      if: steps.due.outputs.due == 'true' && steps.due.outputs.have != 'true'
+      continue-on-error: true
+      shell: bash
+      env:
+        FAR_BREAK: ${{ inputs.break }}
+      run: |
+        pip install -q -r job/requirements.txt
+        python job/far.py test
+        rm -rf out-far
+        python job/far.py bake out-far ${{ steps.due.outputs.key }}
+    - id: store
+      if: steps.bake.outcome == 'success'
+      continue-on-error: true
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.prefix }}${{ steps.due.outputs.key }}
+        path: out-far
+        retention-days: 1
+        overwrite: true
+    - if: steps.due.outcome == 'failure' || steps.bake.outcome == 'failure' || steps.store.outcome == 'failure'
+      shell: bash
+      run: echo "::warning::the far field was not made in this run; the far files published last stay"
