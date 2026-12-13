@@ -80,8 +80,8 @@ def merge(task, out, site):
         idx = {}
     if idx.get('schema') != SCHEMA:
         idx = {'schema': SCHEMA, 'families': {}}
-    for p in list(site.iterdir()):  # nothing but the five families and the index is ever published
-        if p.name not in ('rain', 'storms', 'now', 'forecast', 'sky', 'index.json'):
+    for p in list(site.iterdir()):  # nothing but the five families, the far field and the index is ever published
+        if p.name not in ('rain', 'storms', 'now', 'forecast', 'sky', 'far', 'index.json'):
             shutil.rmtree(p) if p.is_dir() else p.unlink()
     frag = json.loads((out / 'fragment.json').read_text()) if (out / 'fragment.json').exists() else {}
     fam = idx['families']
@@ -199,6 +199,9 @@ def test():
 
             forecast('2026121212')
             now('2026121219')
+            # the far field (job/far.py, job/far-ride.sh) is carried by every publish as it is; anything else is not
+            dump(site / 'far' / 'index.json', {'run': '2026121212'})
+            dump(site / 'other' / 'x.json', {})
             assert runs('forecast') == ['2026121212'] and runs('now') == ['2026121219']
             assert not (site / 'forecast/2026121212' / LEFT).exists()
             clock[0] += dt.timedelta(minutes=2)
@@ -232,9 +235,11 @@ def test():
             (site / 'now' / '2026121220' / LEFT).unlink()
             rain()
             assert runs('now') == ['2026121221']
+            assert json.loads((site / 'far' / 'index.json').read_text()) == {'run': '2026121212'} and not (site / 'other').exists()
+            assert 'far' not in json.loads((site / 'index.json').read_text())['families']
     finally:
         now_utc = real
-    print('TEST merge: the run before stays 30 minutes after a newer one is published, for the forecast and for the hour')
+    print('TEST merge: the run before stays 30 minutes after a newer one is published, for the forecast and for the hour; the far field is carried as it is')
 
 
 if __name__ == '__main__':

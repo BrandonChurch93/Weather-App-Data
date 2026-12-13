@@ -1,0 +1,52 @@
+# The far field's check. A push to a branch named far-* runs it; it publishes nothing and
+# starts nothing. It makes the far files as the job does (job/far.py), stores them under a
+# test name, and puts them into an empty bundle the way a publish would (job/far-ride.sh):
+# once new, once with nothing newer, and once with the ride failing, where the bundle must
+# stay as it was.
+name: far-check
+on:
+  push:
+    branches: ['far-*']
+permissions:
+  contents: read
+  actions: read
+env:
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  far:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q -r job/requirements.txt
+      - run: python job/far.py test
+      - run: python job/merge.py test
+      - id: due
+        shell: bash
+        run: python job/far.py due | tee -a "$GITHUB_OUTPUT"
+      - run: python job/far.py bake out ${{ steps.due.outputs.key }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-far-${{ steps.due.outputs.key }}
+          path: out
+          retention-days: 1
+          overwrite: true
+      - name: The ride into an empty bundle, then again with nothing newer, then failing
+        shell: bash
+        env:
+          FAR_PREFIX: test-far-
+        run: |
+          mkdir site
+          bash job/far-ride.sh site
+          python job/far.py check site/far
+          BEFORE=$(cd site && find . -type f -exec sha256sum {} + | sort | sha256sum)
+          bash job/far-ride.sh site | tee again.txt
+          grep -q 'nothing newer is stored' again.txt
+          rm site/far/index.json
+          echo '{"run":"2000010100"}' > site/far/index.json
+          BROKEN=$(cd site && find . -type f -exec sha256sum {} + | sort | sha256sum)
+          GITHUB_REPOSITORY=BrandonChurch93/no-such-repo bash job/far-ride.sh site && { echo 'the failing ride did not fail'; exit 1; } || echo "::warning::the far field was not refreshed in this publish; the far files published last stay"
+          [ "$(cd site && find . -type f -exec sha256sum {} + | sort | sha256sum)" = "$BROKEN" ] || { echo 'a failed ride changed the bundle'; exit 1; }
+          bash job/far-ride.sh site
+          [ "$(cd site && find . -type f -exec sha256sum {} + | sort | sha256sum)" = "$BEFORE" ] || { echo 'the ride did not put the same files back'; exit 1; }
+          echo "MEASURE far-check bundleFiles=$(find site -type f | wc -l) bundleBytes=$(du -sb site | cut -f1)"

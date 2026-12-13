@@ -277,6 +277,40 @@ jobs:
           exit 1
       - run: bash job/tidy.sh
 
+  # The far field: the pressure of the coming hours where the country's field does not reach
+  # (job/far.py). It stands apart from every other task: no job needs it, and every step that
+  # can fail is let through, so a far failure ends as a warning in a green run and the far
+  # files published last stay. It makes no deployment: the next publish of any task carries
+  # its files along (job/far-ride.sh, called by job/publish.sh).
+  far:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - id: due
+        continue-on-error: true
+        shell: bash
+        run: python job/far.py due | tee -a "$GITHUB_OUTPUT"
+      - id: bake
+        if: steps.due.outputs.due == 'true' && steps.due.outputs.have != 'true'
+        continue-on-error: true
+        run: |
+          pip install -q -r job/requirements.txt
+          python job/far.py test
+          python job/far.py bake out ${{ steps.due.outputs.key }}
+      - id: store
+        if: steps.bake.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: task-far-${{ steps.due.outputs.key }}
+          path: out
+          retention-days: 1
+          overwrite: true
+      - if: steps.due.outcome == 'failure' || steps.bake.outcome == 'failure' || steps.store.outcome == 'failure'
+        run: echo "::warning::the far field was not made in this run; the far files published last stay"
+
   # Starts the next run 10 minutes after this one started. It has no needs, so it runs
   # from the start and no failed or long task can stop it. One group: only one run at a
   # time holds the chain, and a run that finds a younger run ends without starting one.
