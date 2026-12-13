@@ -74,6 +74,26 @@ jobs:
           print(f'MEASURE far-check bundleBytes={whole} farBytes={far} farFiles={len(list(pathlib.Path("site/far").iterdir()))}')
           PY
           echo "MEASURE far-check publishScriptSeconds=$(( $(date +%s) - START ))"
+      # How long the bundle takes to upload with the far field in it and without, by the same action a publish
+      # uses. The names do not begin with "github-pages", so no publish and no tidy ever reads or removes them
+      # (job/publish.sh, job/tidy.sh); they are gone after a day. Read the two steps' times off the run.
+      - name: A copy of the bundle without the far field
+        shell: bash
+        run: |
+          cp -r site site-without && rm -rf site-without/far
+          echo "MEASURE far-check withBytes=$(du -sb site | cut -f1) withoutBytes=$(du -sb site-without | cut -f1)"
+      - name: Upload of the bundle with the far field
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+          name: test-pages-with-far-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 1
+      - name: Upload of the bundle without the far field
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site-without
+          name: test-pages-without-far-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 1
       - name: The ride again with nothing newer, then failing
         shell: bash
         run: |
